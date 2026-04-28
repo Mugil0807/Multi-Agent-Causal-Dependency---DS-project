@@ -1,0 +1,297 @@
+  ================================================================================
+    PROJECT PROGRESS SUMMARY
+    Multi-Agent Causal Dependency Maintenance — Traffic Control System
+    Date: 27 April 2026
+  ================================================================================
+
+
+  1. PROJECT OVERVIEW
+  -------------------
+  This project implements a distributed multi-agent system for maintaining causal
+  dependencies across networked nodes. Originally designed for a smart-home domain
+  (3 rooms: Living Room, Kitchen, Bedroom), it has been successfully adapted to a
+  traffic intersection management domain (3 intersections on Main Street).
+
+  The system uses Raft consensus for distributed agreement, gRPC for inter-node
+  communication, and a Causal Watchdog for enforcing dependency and conflict rules.
+
+
+  2. WHAT HAS BEEN COMPLETED
+  ---------------------------
+
+  A) CORE DISTRIBUTED SYSTEM INFRASTRUCTURE (FULLY WORKING)
+    -------------------------------------------------------
+    These components are domain-agnostic and are reused across both the 
+    smart-home and traffic domains:
+
+    i)   Raft Consensus (src/consensus/raft_server.py — 535 lines)
+          - Full Raft protocol: leader election, log replication, heartbeats
+          - RequestVote RPC and AppendEntries RPC
+          - Commit tracking and state-machine application callback
+          - Supports multi-node clusters with configurable peers
+
+    ii)  Causal Watchdog (src/watchdog/causal_gate.py — 226 lines)
+          - Validates actions against a causal adjacency matrix
+          - Dependency check: parent states must be active before child can activate
+          - Conflict detection: mutually exclusive states cannot both be active
+          - Returns detailed human-readable rejection reasons
+          - Supports dynamic graph updates at runtime
+
+    iii) State Manager (src/nodes/state_manager.py)
+          - Tracks state vector with full history
+          - Supports serialisation and action application
+          - Maintains before/after state snapshots
+
+    iv)  gRPC Communication (src/proto/)
+          - Protocol Buffers definition (communication.proto)
+          - Generated Python code (communication_pb2.py, communication_pb2_grpc.py)
+          - Supports: ProposeAction, Heartbeat, RequestVote, AppendEntries RPCs
+
+    v)   MLP Action Generator (src/models/mlp_generator.py)
+          - Neural network architecture for action generation (defined)
+
+    vi)  LLaMA Inference Module (src/models/llama_inference.py)
+          - Optional LLM reasoning via Ollama API
+
+
+  B) SMART-HOME DOMAIN (ORIGINAL — FULLY WORKING)
+    -----------------------------------------------
+    i)   SCA Node (src/nodes/sca_node.py — 14,949 bytes)
+          - Full SCA node for smart-home: gRPC server, Raft, watchdog, state manager
+          - 3 rooms: Living Room, Kitchen, Bedroom
+          - 4 states per room: Presence, Lights, AC, Window
+          - Causal rule: Lights require Presence
+          - Conflict rule: AC and Window are mutually exclusive
+
+    ii)  Smart-Home Simulation (simulate_home.py — 341 lines)
+          - 5 scenarios: Central AC, User Arrives, Bedtime, Kitchen Emergency, Recovery
+          - Supports --mode local (in-process) and --mode distributed (Docker/gRPC)
+
+    iii) Docker Deployment (docker-compose.yml)
+          - 3-node cluster (node1, node2, node3) + Ollama container
+          - On Docker bridge network "causal_net"
+          - Port mapping: 50051, 50052, 50053 for the 3 nodes
+
+
+  C) TRAFFIC DOMAIN ADAPTATION (FULLY WORKING)
+    -------------------------------------------
+    i)   SCA Traffic Node (src/nodes/sca_traffic_node.py — 416 lines)
+          - Full SCA node adapted for traffic intersections
+          - 3 intersections: Main & 1st St, Main & 2nd St, Main & 3rd St
+          - 7 states per intersection:
+              [0] NS_Through      — North-South through traffic
+              [1] NS_Left         — North-South left-turn arrow
+              [2] EW_Through      — East-West through traffic
+              [3] EW_Left         — East-West left-turn arrow
+              [4] Emergency       — Emergency vehicle preemption
+              [5] Pedestrian_NS   — Pedestrian crossing (N-S)
+              [6] Pedestrian_EW   — Pedestrian crossing (E-W)
+          - Causal dependencies:
+              * NS_Left requires NS_Through (left-turn needs through-phase)
+              * EW_Left requires EW_Through
+              * Pedestrian_NS requires NS_Through
+              * Pedestrian_EW requires EW_Through
+              * Emergency is a root state (always allowed)
+          - Conflict pairs:
+              * NS_Through <-> EW_Through (opposing traffic)
+              * NS_Through <-> EW_Left
+              * NS_Left <-> EW_Through
+              * NS_Left <-> EW_Left
+              * Pedestrian_NS <-> Pedestrian_EW
+
+    ii)  Traffic Simulation Script (simulate_traffic.py — 549 lines)
+          - 5 scenarios:
+              1. Normal Cycle Progression (NS -> EW phase transition + conflict test)
+              2. Left-Turn Dependency (parent requirement enforcement)
+              3. Emergency Preemption (root state override)
+              4. Pedestrian Request (dependency + conflict cascade)
+              5. Cross-Intersection Coordination (green wave via simulated gRPC)
+          - Supports --mode local and --mode distributed
+
+    iii) Docker Deployment (docker-compose.traffic.yml)
+          - 3 intersection containers on Docker bridge network "causal_net"
+          - Port mapping: 50051 (Int A), 50052 (Int B), 50053 (Int C)
+          - Health checks via gRPC channel readiness
+
+    iv)  Streamlit Dashboard (app.py — 641 lines)
+          - Production-grade dark-themed dashboard for visualising simulation results
+          - Features:
+              * Scenario selector (5 scenarios with descriptions)
+              * Intersection filter
+              * Phase timeline chart (Plotly) with blocked-action annotations
+              * Causal decision flow with step-by-step slider
+              * CausalWatchdog reasoning display
+              * Before/after state vector pill visualisation
+              * Dependency check panel (parent active/inactive status)
+              * Full event log table
+              * Causal dependency matrix heatmap
+              * Conflict pair matrix heatmap
+              * Dependency & conflict summary table
+          - Uses hardcoded simulation data (not connected to live backend)
+          - Run: streamlit run app.py (from the project directory)
+
+
+  D) TEST SUITE (4 TEST FILES)
+    --------------------------
+    i)   test_causal_gate.py  — Causal dependency and conflict validation tests
+    ii)  test_raft.py         — Raft consensus unit tests
+    iii) test_mlp.py          — MLP generator tests
+    iv)  test_integration.py  — End-to-end multi-node integration tests
+
+
+  E) DOCUMENTATION
+    -------------
+    i)   README.md — Full project documentation with architecture, quick start, structure
+    ii)  traffic_and_docker_explanation.md — Detailed explanation of Docker + traffic adaptation
+    iii) First_Presentation.pptx — Project presentation
+    iv)  Reference papers (2 PDFs included)
+
+
+  3. CURRENT PROJECT STATUS — WHERE WE ARE STUCK / WHAT REMAINS
+  --------------------------------------------------------------
+
+  A) THE DASHBOARD USES HARDCODED DATA (NOT LIVE)
+    The Streamlit dashboard (app.py) currently generates its own simulation 
+    events in the load_events() function. It does NOT connect to the actual 
+    running backend (Docker containers or local simulation). This means:
+    
+    - The dashboard is a VISUALISATION DEMO, not a live monitoring tool
+    - To make it live, you would need to:
+      1. Run the simulation (simulate_traffic.py) and capture events to a file/DB
+      2. Have the dashboard read from that data source
+      OR
+      1. Connect the dashboard directly to running Docker containers via gRPC
+      2. Send actions from the dashboard UI and display live results
+    
+    STATUS: Dashboard works perfectly as a demo. Live connection NOT implemented.
+
+
+  B) DISTRIBUTED MODE (DOCKER) — NOT FULLY TESTED
+    - docker-compose.traffic.yml is defined and configured
+    - The traffic node (sca_traffic_node.py) is ready for containerised deployment
+    - However, running "docker-compose -f docker-compose.traffic.yml up --build" 
+      and then "python simulate_traffic.py --mode distributed" has NOT been 
+      verified to work end-to-end on the current machine
+    - Potential issues:
+      * Docker Desktop must be installed and running
+      * The "cityflow" package in requirements.txt may fail to install in the 
+        container (CityFlow requires C++ build tools that may not be in the 
+        slim Python image)
+      * Port conflicts if other services are using 50051-50053
+    
+    STATUS: Configuration exists. End-to-end Docker run NOT verified.
+
+
+  C) CITYFLOW INTEGRATION — NOT IMPLEMENTED
+    - CityFlow config files exist (cityflow_config.json, roadnet.json, flow.json)
+    - These define a real traffic intersection with roads and vehicle flows
+    - However, NO bridge/adapter exists to connect CityFlow's simulation engine
+      to the SCA traffic nodes
+    - The simulation currently uses scripted scenarios, NOT real traffic data
+    - Building this bridge would require:
+      1. A CityFlow adapter that reads vehicle counts/queue lengths
+      2. Converting CityFlow observations into state vectors
+      3. Feeding SCA node decisions back to CityFlow (set_tl_phase)
+    
+    STATUS: NOT started. Config files present but no integration code.
+
+
+  D) LOCAL SIMULATION WORKS — DISTRIBUTED COORDINATION IS SIMULATED
+    - In local mode (--mode local), all 3 intersection nodes run in the same 
+      Python process. Cross-intersection coordination (Scenario 5: Green Wave)
+      is simulated by directly calling attempt_local_action() on each node
+    - True gRPC-based cross-intersection communication only happens in 
+      distributed mode (Docker), which hasn't been verified
+    
+    STATUS: Local mode works. gRPC cross-node coordination NOT tested live.
+
+
+  E) LLM REASONING (OLLAMA/LLAMA) — NOT INTEGRATED WITH TRAFFIC DOMAIN
+    - The smart-home docker-compose.yml includes an Ollama container
+    - The traffic docker-compose.traffic.yml does NOT include Ollama
+    - The LLM inference module exists but is not used in the traffic simulation
+    
+    STATUS: Available but not used in traffic domain.
+
+
+  4. FILE INVENTORY
+  -----------------
+
+  Root Directory Files:
+    app.py                          — Streamlit dashboard (641 lines)
+    simulate_traffic.py             — Traffic simulation script (549 lines)
+    simulate_home.py                — Smart-home simulation script (341 lines)
+    docker-compose.yml              — Smart-home Docker deployment
+    docker-compose.traffic.yml      — Traffic Docker deployment
+    Dockerfile                      — Container image definition
+    requirements.txt                — Python dependencies
+    README.md                       — Project documentation
+    traffic_and_docker_explanation.md — Docker + traffic explanation doc
+    cityflow_config.json            — CityFlow configuration
+    roadnet.json                    — Road network definition
+    flow.json                       — Traffic flow definition
+    test_causal_gate.py             — Causal watchdog tests
+    test_raft.py                    — Raft consensus tests
+    test_mlp.py                     — MLP generator tests
+    test_integration.py             — Integration tests
+    First_Presentation.pptx         — Presentation
+
+  Source Code (src/):
+    src/consensus/raft_server.py    — Raft consensus implementation (535 lines)
+    src/watchdog/causal_gate.py     — Causal dependency validator (226 lines)
+    src/nodes/sca_node.py           — Smart-home SCA node
+    src/nodes/sca_traffic_node.py   — Traffic SCA node (416 lines)
+    src/nodes/state_manager.py      — State tracking with history
+    src/models/mlp_generator.py     — MLP action generator
+    src/models/llama_inference.py   — LLaMA inference via Ollama
+    src/proto/communication.proto   — gRPC service definitions
+    src/proto/communication_pb2.py  — Generated protobuf code
+    src/proto/communication_pb2_grpc.py — Generated gRPC stubs
+
+
+  5. HOW TO RUN WHAT WE HAVE
+  ---------------------------
+
+    A) Run the traffic simulation (local mode — works immediately):
+      cd Multi_Agent-Causal-Dependency-Maintenance-main
+      python simulate_traffic.py --mode local
+
+    B) Run the Streamlit dashboard:
+      cd Multi_Agent-Causal-Dependency-Maintenance-main
+      streamlit run app.py --server.headless true --server.port 8501
+      Open browser: http://localhost:8501
+
+    C) Run the smart-home simulation:
+      cd Multi_Agent-Causal-Dependency-Maintenance-main
+      python simulate_home.py --mode local
+
+    D) Run tests:
+      cd Multi_Agent-Causal-Dependency-Maintenance-main
+      pytest -v
+
+
+  6. SUMMARY TABLE
+  -----------------
+
+    Component                          Status
+    ─────────────────────────────────  ──────────────
+    Raft Consensus                     ✅ DONE
+    gRPC Communication                 ✅ DONE
+    Causal Watchdog                    ✅ DONE
+    State Manager                      ✅ DONE
+    Smart-Home SCA Node                ✅ DONE
+    Smart-Home Simulation              ✅ DONE
+    Smart-Home Docker Compose          ✅ DONE
+    Traffic SCA Node                   ✅ DONE
+    Traffic Simulation (local)         ✅ DONE
+    Traffic Docker Compose             ✅ DONE
+    Streamlit Dashboard                ✅ DONE (demo data)
+    Test Suite                         ✅ DONE
+    Documentation                      ✅ DONE
+    ─────────────────────────────────  ──────────────
+    Dashboard → Live Backend           ❌ NOT DONE
+    Docker End-to-End Verified         ❌ NOT TESTED
+    CityFlow Integration               ❌ NOT STARTED
+    LLM in Traffic Domain              ❌ NOT INTEGRATED
+
+  ================================================================================
